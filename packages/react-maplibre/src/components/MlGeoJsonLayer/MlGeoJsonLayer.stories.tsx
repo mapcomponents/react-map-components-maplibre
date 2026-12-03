@@ -374,7 +374,7 @@ const Template = (props: MlGeoJsonLayerProps) => {
 		</>
 	);
 };
-const catalogueTemplate = (context: any) => {
+const catalogueTemplate = () => {
 	const [openSidebar, setOpenSidebar] = useState(true);
 	const [selectedLayer, setSelectedLayer] = useState<string>('circle');
 
@@ -444,24 +444,26 @@ const catalogueTemplate = (context: any) => {
 				}
 			/>
 
-			{selectedLayer === 'circle' && <CircleTemplate geojson={context.geojson} />}
+			{selectedLayer === 'circle' && <CircleTemplate geojson={wgLocations as FeatureCollection} />}
 			{selectedLayer === 'line' && (
 				<LineStyler
 					openSidebar={openSidebar}
 					setOpenSidebar={setOpenSidebar}
-					geojson={context.args.geojson}
+					geojson={sample_geojson_2 as FeatureCollection}
 				/>
 			)}
 			{selectedLayer === 'polygon' && (
 				<PolygonStyler
 					openSidebar={openSidebar}
 					setOpenSidebar={setOpenSidebar}
-					geojson={context.args.geojson}
+					geojson={sample_geojson_1 as FeatureCollection}
 				/>
 			)}
-			{selectedLayer === 'heatmap' && <HeatmapTemplate geojson={context.args.geojson} />}
-			{selectedLayer === 'symbol' && <SymbolTemplate geojson={context.args.geojson} />}
-			{selectedLayer === 'default' && <Template geojson={context.args.geojson} />}
+			{selectedLayer === 'heatmap' && (
+				<HeatmapTemplate geojson={earthquakes as FeatureCollection} />
+			)}
+			{selectedLayer === 'symbol' && <SymbolTemplate geojson={wgLocations as FeatureCollection} />}
+			{selectedLayer === 'default' && <Template geojson={sample_geojson_1 as FeatureCollection} />}
 		</>
 	);
 };

@@ -48,6 +48,21 @@ jobs:
           done
           # Copy developer manual
           cp -r apps/developer-manual/build/* github-pages-build/developer-manual/
+          # Redirect the Pages root to the main Storybook
+          cat > github-pages-build/index.html <<'EOF'
+          <!doctype html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <meta http-equiv="refresh" content="0; url=./storybook-composition/">
+              <meta name="viewport" content="width=device-width, initial-scale=1">
+              <title>Redirecting to Storybook</title>
+            </head>
+            <body>
+              <p>Redirecting to the <a href="./storybook-composition/">Storybook</a>.</p>
+            </body>
+          </html>
+          EOF
 
       - name: Upload Pages Artifact
         uses: actions/upload-pages-artifact@v5.0.0
