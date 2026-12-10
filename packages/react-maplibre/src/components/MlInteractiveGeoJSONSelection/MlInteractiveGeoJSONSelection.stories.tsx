@@ -12,8 +12,8 @@ export default storyoptions;
 
 const Template: any = () => <MlInteractiveGeoJSONSelection />;
 
-export const ExampleConfig = Template.bind({});
-ExampleConfig.parameters = {
+export const CatalogueDemo = Template.bind({});
+CatalogueDemo.parameters = {
 	docs: {
 		description: {
 			story:
@@ -21,4 +21,4 @@ ExampleConfig.parameters = {
 		},
 	},
 };
-ExampleConfig.args = {};
+CatalogueDemo.args = {};
