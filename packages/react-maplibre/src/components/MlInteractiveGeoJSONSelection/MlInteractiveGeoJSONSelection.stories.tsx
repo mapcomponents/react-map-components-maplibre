@@ -17,7 +17,7 @@ ExampleConfig.parameters = {
 	docs: {
 		description: {
 			story:
-				'Wählen Sie Features desselben Geometrietyps auf der Karte aus. Ein abweichender Typ wird abgelehnt. Die Auswahl erscheint mit Eigenschaften und Kennwerten in der Vergleichstabelle.',
+				'Wählen Sie Features desselben Geometrietyps auf der Karte aus. Ein abweichender Typ wird abgelehnt. Die Auswahl erscheint mit Eigenschaften und Kennwerten in der Vergleichstabelle, wobei nur gemeinsame Eigenschaften aller ausgewählten Features angezeigt werden.',
 		},
 	},
 };

@@ -1,4 +1,4 @@
-import { type ComponentProps, useReducer } from 'react';
+import { useEffect, useReducer } from 'react';
 import MlGeoJsonLayer from '../MlGeoJsonLayer/MlGeoJsonLayer';
 import useMap from '../../hooks/useMap';
 import linestring from './assets/linestring.json';
@@ -24,9 +24,16 @@ import {
 	FillLayerSpecification,
 	LineLayerSpecification,
 	LngLatBoundsLike,
+	MapMouseEvent,
 } from 'maplibre-gl';
 
 type SupportedGeometryType = Extract<Geometry['type'], 'Point' | 'LineString' | 'Polygon'>;
+
+const layerPriority: { geometryType: SupportedGeometryType; layerId: string }[] = [
+	{ geometryType: 'Point', layerId: 'interactive-geojson-point' },
+	{ geometryType: 'LineString', layerId: 'interactive-geojson-linestring' },
+	{ geometryType: 'Polygon', layerId: 'interactive-geojson-polygon' },
+];
 
 type SelectedFeature = {
 	id: string;
@@ -74,8 +81,7 @@ const selectionReducer = (state: SelectionState, action: SelectionAction): Selec
 		features: alreadySelected
 			? state.features.filter(
 					(feature) =>
-						feature.id !== action.feature.id ||
-						feature.geometryType !== action.feature.geometryType
+						feature.id !== action.feature.id || feature.geometryType !== action.feature.geometryType
 				)
 			: [...state.features, action.feature],
 	};
@@ -103,32 +109,70 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 	});
 	const [selection, dispatch] = useReducer(selectionReducer, { features: [] });
 	const comparisonType = selection.features[0]?.geometryType;
-	const selectedIdsByType = (geometryType: SupportedGeometryType) =>
-		selection.features
-			.filter((feature) => feature.geometryType === geometryType)
-			.map((feature) => feature.id);
 
-	const handleFeatureClick =
-		(geometryType: SupportedGeometryType) =>
-		(event: Parameters<NonNullable<ComponentProps<typeof MlGeoJsonLayer>['onClick']>>[0]) => {
-			const features = 'features' in event ? event.features : undefined;
-			if (!Array.isArray(features)) return;
+	useEffect(() => {
+		const map = mapHook.map?.map;
+		if (!map) return;
 
-			const feature = features[0];
+		const handleMapClick = (event: MapMouseEvent) => {
+			const layerIds = layerPriority
+				.map(({ layerId }) => layerId)
+				.filter((layerId) => map.getLayer(layerId));
+			if (layerIds.length === 0) return;
+
+			const renderedFeatures = map.queryRenderedFeatures(event.point, { layers: layerIds });
+			const candidate = layerPriority
+				.map(({ geometryType, layerId }) => ({
+					geometryType,
+					feature: renderedFeatures.find((renderedFeature) => renderedFeature.layer.id === layerId),
+				}))
+				.find(({ feature }) => feature);
+
 			if (
-				typeof feature !== 'object' ||
-				feature === null ||
-				!('id' in feature) ||
-				(typeof feature.id !== 'string' && typeof feature.id !== 'number')
+				!candidate?.feature ||
+				candidate.feature.id === undefined ||
+				(typeof candidate.feature.id !== 'string' && typeof candidate.feature.id !== 'number')
 			) {
 				return;
 			}
 
 			dispatch({
 				type: 'toggle',
-				feature: { id: String(feature.id), geometryType },
+				feature: {
+					id: String(candidate.feature.id),
+					geometryType: candidate.geometryType,
+				},
 			});
 		};
+
+		map.on('click', handleMapClick);
+		return () => {
+			map.off('click', handleMapClick);
+		};
+	}, [mapHook.map]);
+
+	useEffect(() => {
+		const map = mapHook.map?.map;
+		if (!map) return;
+
+		const sourceByType: Record<SupportedGeometryType, string> = {
+			Point: 'source-interactive-geojson-point',
+			LineString: 'source-interactive-geojson-linestring',
+			Polygon: 'source-interactive-geojson-polygon',
+		};
+		const updateFeatureState = (feature: SelectedFeature, selected: boolean) => {
+			const source = sourceByType[feature.geometryType];
+			if (!map.getSource(source)) return;
+
+			map.setFeatureState({ source, id: feature.id }, { selected });
+		};
+
+		selection.features.forEach((feature) => updateFeatureState(feature, true));
+
+		return () => {
+			selection.features.forEach((feature) => updateFeatureState(feature, false));
+		};
+	}, [mapHook.map, selection.features]);
 
 	const getGeoJSONFeature = (feature: SelectedFeature) => {
 		const collection = {
@@ -162,19 +206,18 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 					{ label: 'Breitengrad', values: [`${coordinateFormatter.format(latitude)}°`] },
 				];
 			}
-			case 'LineString':
-				{
-					const lengthInKilometers = length(geoJSONFeature, { units: 'kilometers' });
-					return [
-						{
-							label: 'Länge',
-							values: [
-								`${numberFormatter.format(lengthInKilometers * 1000)} m`,
-								`${numberFormatter.format(lengthInKilometers)} km`,
-							],
-						},
-					];
-				}
+			case 'LineString': {
+				const lengthInKilometers = length(geoJSONFeature, { units: 'kilometers' });
+				return [
+					{
+						label: 'Länge',
+						values: [
+							`${numberFormatter.format(lengthInKilometers * 1000)} m`,
+							`${numberFormatter.format(lengthInKilometers)} km`,
+						],
+					},
+				];
+			}
 			case 'Polygon':
 				return [
 					{ label: 'Fläche', values: [`${numberFormatter.format(area(geoJSONFeature))} m²`] },
@@ -219,9 +262,20 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 		metrics: getFeatureMetrics(feature),
 		properties: getFeatureProperties(feature),
 	}));
-	const propertyColumns = Array.from(
-		new Set(selectedRows.flatMap((row) => Object.keys(row.properties)))
-	).sort();
+	const hasUsablePropertyValue = (value: unknown) => {
+		if (value === null || typeof value === 'undefined') return false;
+		if (typeof value === 'string') return value.trim().length > 0;
+		if (Array.isArray(value)) return value.length > 0;
+		if (typeof value === 'object') return Object.keys(value).length > 0;
+		return true;
+	};
+	const propertyColumns =
+		selectedRows.length > 0
+			? Object.keys(selectedRows[0].properties).filter((property) =>
+					selectedRows.every((row) => hasUsablePropertyValue(row.properties[property]))
+				)
+			: [];
+	propertyColumns.sort();
 
 	const formatPropertyValue = (value: unknown) => {
 		if (value === null || typeof value === 'undefined') return '—';
@@ -234,19 +288,18 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 				mapId={props.mapId}
 				geojson={polygon as FeatureCollection}
 				layerId="interactive-geojson-polygon"
-				onClick={handleFeatureClick('Polygon')}
 				type="fill"
 				options={{
 					paint: {
 						'fill-color': [
 							'case',
-							['in', ['id'], ['literal', selectedIdsByType('Polygon')]],
+							['boolean', ['feature-state', 'selected'], false],
 							'#ffb300',
 							'#00837e',
 						] as NonNullable<FillLayerSpecification['paint']>['fill-color'],
 						'fill-opacity': [
 							'case',
-							['in', ['id'], ['literal', selectedIdsByType('Polygon')]],
+							['boolean', ['feature-state', 'selected'], false],
 							0.8,
 							0.5,
 						] as NonNullable<FillLayerSpecification['paint']>['fill-opacity'],
@@ -258,19 +311,18 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 				mapId={props.mapId}
 				geojson={linestring as FeatureCollection}
 				layerId="interactive-geojson-linestring"
-				onClick={handleFeatureClick('LineString')}
 				type="line"
 				options={{
 					paint: {
 						'line-color': [
 							'case',
-							['in', ['id'], ['literal', selectedIdsByType('LineString')]],
+							['boolean', ['feature-state', 'selected'], false],
 							'#ffb300',
 							'#03436a',
 						] as NonNullable<LineLayerSpecification['paint']>['line-color'],
 						'line-width': [
 							'case',
-							['in', ['id'], ['literal', selectedIdsByType('LineString')]],
+							['boolean', ['feature-state', 'selected'], false],
 							7,
 							5,
 						] as NonNullable<LineLayerSpecification['paint']>['line-width'],
@@ -281,19 +333,18 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 				mapId={props.mapId}
 				geojson={point as FeatureCollection}
 				layerId="interactive-geojson-point"
-				onClick={handleFeatureClick('Point')}
 				type="circle"
 				options={{
 					paint: {
 						'circle-color': [
 							'case',
-							['in', ['id'], ['literal', selectedIdsByType('Point')]],
+							['boolean', ['feature-state', 'selected'], false],
 							'#ffb300',
 							'#cf003d',
 						] as NonNullable<CircleLayerSpecification['paint']>['circle-color'],
 						'circle-radius': [
 							'case',
-							['in', ['id'], ['literal', selectedIdsByType('Point')]],
+							['boolean', ['feature-state', 'selected'], false],
 							9,
 							6,
 						] as NonNullable<CircleLayerSpecification['paint']>['circle-radius'],
@@ -310,17 +361,46 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 					left: 16,
 					zIndex: 501,
 					width: { xs: 'calc(100vw - 32px)', sm: 420 },
-					maxHeight: '45vh',
-					overflowY: 'auto',
+					height: 360,
+					minWidth: 280,
+					minHeight: 180,
+					maxWidth: 'calc(100vw - 32px)',
+					maxHeight: 'calc(100vh - 32px)',
+					resize: 'both',
+					overflow: 'auto',
 					p: 2,
 				}}
 			>
-				<Typography variant="h6">Feature-Vergleich</Typography>
+				<Box
+					sx={{
+						display: 'flex',
+						alignItems: 'center',
+						justifyContent: 'space-between',
+						gap: 1,
+						pb: 1,
+						borderBottom: 1,
+						borderColor: 'divider',
+					}}
+				>
+					<Typography variant="h6" sx={{ fontWeight: 600 }}>
+						Feature-Vergleich
+					</Typography>
+					<Button
+						size="small"
+						disabled={selection.features.length === 0}
+						onClick={() => dispatch({ type: 'clear' })}
+					>
+						Auswahl leeren
+					</Button>
+				</Box>
 				{selection.features.length === 0 ? (
-					<Box sx={{ mt: 1 }}>
-						<Typography>
-							Noch keine Features ausgewählt. Wählen Sie ein Feature auf der Karte aus, um den
-							Vergleich zu starten.
+					<Box sx={{ mt: 2 }}>
+						<Typography variant="body1" sx={{ fontWeight: 600 }}>
+							Noch keine Features ausgewählt.
+						</Typography>
+						<Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
+							Wählen Sie ein Feature auf der Karte aus, um den Vergleich zu starten. Weitere
+							Features können hinzugefügt werden, wenn sie denselben Geometrietyp haben.
 						</Typography>
 					</Box>
 				) : (
@@ -395,9 +475,6 @@ const MlInteractiveGeoJSONSelection = (props: MlInteractiveGeoJSONSelectionProps
 								</TableBody>
 							</Table>
 						</TableContainer>
-						<Button sx={{ mt: 1 }} onClick={() => dispatch({ type: 'clear' })}>
-							Auswahl leeren
-						</Button>
 					</>
 				)}
 			</Paper>
