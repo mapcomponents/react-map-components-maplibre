@@ -1,14 +1,14 @@
 {
 	"name": "MlInteractiveGeoJSONSelection",
-	"title": "",
-	"description": "",
+	"title": "Interactive GeoJSON-Selection",
+	"description": "Select and compare point, line, and polygon features on the map.",
 	"i18n": {
 		"de": {
-			"title": "",
-			"description": ""
+			"title": "Interaktive GeoJSON-Auswahl",
+			"description": "Punkt-, Linien- und Polygon-Features auf der Karte auswählen und vergleichen."
 		}
 	},
-	"tags": [],
-	"category": "",
+	"tags": ["Map add-on"],
+	"category": "add-ons",
 	"type": "component"
 }
